@@ -17,9 +17,13 @@ const HistoryScreen: React.FC = () => {
     setSessions(data);
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
     if (confirm("Delete this conversation history?")) {
+        // Optimistic update for better UX
+        setSessions(prev => prev.filter(s => s.id !== id));
         await deleteDialog(id);
+        // Reload to ensure sync
         loadSessions();
     }
   };
@@ -48,7 +52,7 @@ const HistoryScreen: React.FC = () => {
                             {new Date(session.createdAt).toLocaleDateString()} • {session.messages.length} messages
                         </p>
                     </div>
-                    <button onClick={() => handleDelete(session.id)} className="p-2 text-white/30 hover:text-red-500">
+                    <button onClick={(e) => handleDelete(e, session.id)} className="p-2 text-white/30 hover:text-red-500 transition-colors">
                         <Trash2 size={18} />
                     </button>
                 </div>
@@ -57,7 +61,7 @@ const HistoryScreen: React.FC = () => {
       </div>
       
       <div className="mt-4 text-center text-xs text-white/20">
-         History is mostly populated when using text-based Search or saving Live sessions (not implemented in this demo flow).
+         History is mostly populated when using text-based Search.
       </div>
     </div>
   );

@@ -11,17 +11,36 @@ const USER_ID = 'default_user'; // Simulating users/{userId}/...
 // Helper to simulate network delay
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-// --- Notes (Firestore: users/{userId}/notes/{noteId}) ---
+// --- Internal Sync Helpers (Atomic Operations) ---
 
-export const getNotes = async (): Promise<Note[]> => {
-  await delay(100);
+const getNotesSync = (): Note[] => {
   const data = localStorage.getItem(`${DB_KEY_NOTES}_${USER_ID}`);
   return data ? JSON.parse(data) : [];
 };
 
+const saveNotesSync = (notes: Note[]) => {
+  localStorage.setItem(`${DB_KEY_NOTES}_${USER_ID}`, JSON.stringify(notes));
+};
+
+const getDialogsSync = (): DialogSession[] => {
+  const data = localStorage.getItem(`${DB_KEY_DIALOGS}_${USER_ID}`);
+  return data ? JSON.parse(data) : [];
+};
+
+const saveDialogsSync = (dialogs: DialogSession[]) => {
+  localStorage.setItem(`${DB_KEY_DIALOGS}_${USER_ID}`, JSON.stringify(dialogs));
+};
+
+// --- Notes Public API (Async Wrappers) ---
+
+export const getNotes = async (): Promise<Note[]> => {
+  await delay(100);
+  return getNotesSync();
+};
+
 export const saveNote = async (note: Note): Promise<void> => {
-  await delay(200);
-  const notes = await getNotes();
+  await delay(200); // Delay BEFORE reading ensures atomic read-modify-write
+  const notes = getNotesSync();
   // Check if update or create
   const index = notes.findIndex(n => n.id === note.id);
   if (index >= 0) {
@@ -29,45 +48,43 @@ export const saveNote = async (note: Note): Promise<void> => {
   } else {
     notes.unshift(note);
   }
-  localStorage.setItem(`${DB_KEY_NOTES}_${USER_ID}`, JSON.stringify(notes));
+  saveNotesSync(notes);
 };
 
 export const deleteNote = async (noteId: string): Promise<void> => {
-  await delay(200);
-  const notes = await getNotes();
+  await delay(200); // Delay BEFORE reading
+  const notes = getNotesSync();
   const filtered = notes.filter(n => n.id !== noteId);
-  localStorage.setItem(`${DB_KEY_NOTES}_${USER_ID}`, JSON.stringify(filtered));
+  saveNotesSync(filtered);
 };
 
-// --- Dialogs (Firestore: users/{userId}/dialogs/{dialogId}) ---
+// --- Dialogs Public API (Async Wrappers) ---
 
 export const getDialogs = async (): Promise<DialogSession[]> => {
   await delay(100);
-  const data = localStorage.getItem(`${DB_KEY_DIALOGS}_${USER_ID}`);
-  return data ? JSON.parse(data) : [];
+  return getDialogsSync();
 };
 
 export const saveDialog = async (session: DialogSession): Promise<void> => {
-  await delay(200);
-  const dialogs = await getDialogs();
+  await delay(200); // Delay BEFORE reading
+  const dialogs = getDialogsSync();
   const index = dialogs.findIndex(d => d.id === session.id);
   if (index >= 0) {
     dialogs[index] = session;
   } else {
     dialogs.unshift(session);
   }
-  localStorage.setItem(`${DB_KEY_DIALOGS}_${USER_ID}`, JSON.stringify(dialogs));
+  saveDialogsSync(dialogs);
 };
 
 export const deleteDialog = async (dialogId: string): Promise<void> => {
-  await delay(200);
-  const dialogs = await getDialogs();
+  await delay(200); // Delay BEFORE reading
+  const dialogs = getDialogsSync();
   const filtered = dialogs.filter(d => d.id !== dialogId);
-  localStorage.setItem(`${DB_KEY_DIALOGS}_${USER_ID}`, JSON.stringify(filtered));
+  saveDialogsSync(filtered);
 };
 
-// --- Storage (Firebase Storage) ---
-// Simulating file upload by converting to Base64 (not efficient for large files, but works for demo)
+// --- Storage (Firebase Storage Simulation) ---
 
 export const uploadFile = async (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {

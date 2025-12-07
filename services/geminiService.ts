@@ -245,3 +245,43 @@ export const generateNoteTitle = async (content: string): Promise<string> => {
     });
     return response.text.trim().replace(/"/g, '');
 }
+
+// --- Text Analysis (For Voice Notes & Text Notes) ---
+
+export const analyzeText = async (text: string): Promise<string> => {
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: `Analyze this note. Summarize the main points and extract any action items or key dates. Output in a clear format. Text: "${text}"`
+    });
+    return response.text;
+  } catch (e) {
+    console.error("Text analysis failed", e);
+    return "Unable to analyze text.";
+  }
+};
+
+// --- File Analysis (Read/Summarize) ---
+
+export const analyzeFile = async (fileDataUrl: string): Promise<string> => {
+  try {
+    const matches = fileDataUrl.match(/^data:(.+);base64,(.+)$/);
+    if (!matches) throw new Error("Invalid file format");
+    const mimeType = matches[1];
+    const base64Data = matches[2];
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: {
+        parts: [
+          { inlineData: { mimeType, data: base64Data } },
+          { text: "Analyze this file. If it's text, provide a summary and key takeaways. If it's an image, describe it in detail. Format the output clearly with bullet points if possible." }
+        ]
+      }
+    });
+    return response.text;
+  } catch (e) {
+    console.error("Analysis failed", e);
+    return "Unable to analyze this file type with AI. Please try downloading it to view.";
+  }
+};

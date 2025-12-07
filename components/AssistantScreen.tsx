@@ -22,7 +22,21 @@ const AssistantScreen: React.FC = () => {
   const noteRecorderRef = useRef<MediaRecorder | null>(null);
   const noteChunksRef = useRef<Blob[]>([]);
 
+  // Live API Session State
   const liveClientRef = useRef<LiveClient | null>(null);
+  const currentSessionRef = useRef<DialogSession | null>(null);
+
+  // Auto-save Interval
+  useEffect(() => {
+    const interval = setInterval(() => {
+        if (isLiveActive && currentSessionRef.current && currentSessionRef.current.messages.length > 0) {
+            // Background save
+            saveDialog(currentSessionRef.current).catch(err => console.error("Auto-save failed", err));
+        }
+    }, 4000); // Save every 4 seconds if active
+
+    return () => clearInterval(interval);
+  }, [isLiveActive]);
 
   // --- Live API Handlers ---
 
@@ -31,18 +45,52 @@ const AssistantScreen: React.FC = () => {
     if (isRecordingNote) return;
 
     if (isLiveActive) {
+      if (currentSessionRef.current) {
+        await saveDialog(currentSessionRef.current);
+      }
       liveClientRef.current?.disconnect();
       setIsLiveActive(false);
       setUserAudioLevel(0);
       setStatus('Tap to speak');
       setTranscription('');
+      currentSessionRef.current = null;
     } else {
       try {
         setStatus('Connecting...');
         const client = new LiveClient();
-        client.onTranscriptionUpdate = (text, isFinal) => {
-            setTranscription(prev => isFinal ? prev + ' ' + text : text); // Simplified logic
+        
+        // Initialize new session
+        const sessionId = Date.now().toString();
+        currentSessionRef.current = {
+            id: sessionId,
+            title: 'New Conversation',
+            messages: [],
+            createdAt: Date.now(),
+            lastUpdated: Date.now()
         };
+
+        client.onMessageUpdate = (role, text, isFinal) => {
+            setTranscription(text); // Show current active text
+            
+            if (isFinal && currentSessionRef.current) {
+                const session = currentSessionRef.current;
+                
+                // Add to history
+                session.messages.push({
+                    id: `${role}-${Date.now()}`,
+                    role: role,
+                    text: text,
+                    timestamp: Date.now()
+                });
+                session.lastUpdated = Date.now();
+
+                // Generate title from first user message
+                if (session.messages.length === 1 && role === 'user') {
+                    session.title = text.length > 40 ? text.substring(0, 40) + '...' : text;
+                }
+            }
+        };
+
         client.onResponsePlaying = (playing) => setIsAiSpeaking(playing);
         client.onVolumeUpdate = (level) => setUserAudioLevel(level);
         
@@ -59,7 +107,10 @@ const AssistantScreen: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      liveClientRef.current?.disconnect();
+      if (liveClientRef.current) {
+         if (currentSessionRef.current) saveDialog(currentSessionRef.current);
+         liveClientRef.current.disconnect();
+      }
       if (noteRecorderRef.current && noteRecorderRef.current.state === 'recording') {
         noteRecorderRef.current.stop();
       }

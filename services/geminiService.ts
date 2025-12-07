@@ -67,8 +67,14 @@ export class LiveClient {
   private stream: MediaStream | null = null;
   private nextStartTime = 0;
   private sources = new Set<AudioBufferSourceNode>();
-  private session: any = null; // Session type isn't fully exported in all SDK versions yet
-  public onTranscriptionUpdate: ((text: string, isFinal: boolean) => void) | null = null;
+  private session: any = null; 
+  
+  // Transcription State
+  private currentInputText = "";
+  private currentOutputText = "";
+
+  // Callbacks
+  public onMessageUpdate: ((role: 'user' | 'model', text: string, isFinal: boolean) => void) | null = null;
   public onResponsePlaying: ((isPlaying: boolean) => void) | null = null;
   public onVolumeUpdate: ((level: number) => void) | null = null;
 
@@ -100,7 +106,7 @@ export class LiveClient {
       config: {
         responseModalities: [Modality.AUDIO],
         speechConfig: {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } }, // Soft female-like voice
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } }, 
         },
         systemInstruction: "You are Nova, a helpful, concise, and soft-spoken AI assistant. Keep your responses short and friendly.",
         inputAudioTranscription: {},
@@ -115,7 +121,6 @@ export class LiveClient {
     if (!this.inputAudioContext || !this.stream) return;
 
     const source = this.inputAudioContext.createMediaStreamSource(this.stream);
-    // Using ScriptProcessor as per guidance (AudioWorklet is better but more complex for single-file output)
     this.inputNode = this.inputAudioContext.createScriptProcessor(4096, 1, 1);
     
     this.inputNode.onaudioprocess = (e) => {
@@ -176,31 +181,57 @@ export class LiveClient {
         this.sources.clear();
         this.nextStartTime = 0;
         if (this.onResponsePlaying) this.onResponsePlaying(false);
+        this.currentOutputText = ""; // Clear buffer on interrupt
     }
 
-    // 3. Handle Transcription (for UI display)
-    if (message.serverContent?.outputTranscription?.text) {
-        if (this.onTranscriptionUpdate) {
-            this.onTranscriptionUpdate(message.serverContent.outputTranscription.text, false);
+    // 3. Handle Input Transcription (User)
+    if (message.serverContent?.inputTranscription?.text) {
+        this.currentInputText += message.serverContent.inputTranscription.text;
+        // If user is speaking, reset model buffer if needed, though usually handled by interruption
+        if (this.onMessageUpdate) {
+            this.onMessageUpdate('user', this.currentInputText, false);
         }
     }
-    
-    if (message.serverContent?.turnComplete && this.onTranscriptionUpdate) {
-         // Mark as final turn
-         this.onTranscriptionUpdate('', true);
+
+    // 4. Handle Output Transcription (Model)
+    if (message.serverContent?.outputTranscription?.text) {
+        // If model starts speaking, assume user turn is complete
+        if (this.currentInputText.length > 0 && this.onMessageUpdate) {
+            this.onMessageUpdate('user', this.currentInputText, true);
+            this.currentInputText = "";
+        }
+
+        this.currentOutputText += message.serverContent.outputTranscription.text;
+        if (this.onMessageUpdate) {
+            this.onMessageUpdate('model', this.currentOutputText, false);
+        }
+    }
+
+    // 5. Handle Turn Complete (Model)
+    if (message.serverContent?.turnComplete) {
+         if (this.currentOutputText.length > 0 && this.onMessageUpdate) {
+             this.onMessageUpdate('model', this.currentOutputText, true);
+             this.currentOutputText = "";
+         }
+         // Ensure user text is flushed if pending
+         if (this.currentInputText.length > 0 && this.onMessageUpdate) {
+             this.onMessageUpdate('user', this.currentInputText, true);
+             this.currentInputText = "";
+         }
     }
   }
 
   async disconnect() {
-    if (this.session) {
-        // No explicit close method on session object in some versions, but we close contexts
-    }
     this.sources.forEach(s => s.stop());
     this.inputNode?.disconnect();
     this.inputAudioContext?.close();
     this.outputAudioContext?.close();
     this.stream?.getTracks().forEach(t => t.stop());
     if (this.onVolumeUpdate) this.onVolumeUpdate(0);
+    
+    // Flush any remaining text as final
+    if (this.currentInputText && this.onMessageUpdate) this.onMessageUpdate('user', this.currentInputText, true);
+    if (this.currentOutputText && this.onMessageUpdate) this.onMessageUpdate('model', this.currentOutputText, true);
   }
 }
 

@@ -1,0 +1,9 @@
+{
+  "name": "Nova Assistant",
+  "description": "A mobile-first, voice-native AI assistant using Gemini 2.5 Live API, Search Grounding, and Audio Transcription.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ]
+}
